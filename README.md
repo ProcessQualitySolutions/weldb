@@ -156,3 +156,7 @@ opening with a comment block explaining its layout.
 - [references/project_spec.md](references/project_spec.md) — project structure and file lifecycle
 - [references/weldb_design_philosophy.md](references/weldb_design_philosophy.md) — design principles
 - [references/html_artifact_editor.md](references/html_artifact_editor.md) — interactive HTML editor guide
+
+## Repository
+
+[github.com/ProcessQualitySolutions/weldb](https://github.com/ProcessQualitySolutions/weldb)

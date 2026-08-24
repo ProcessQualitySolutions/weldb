@@ -307,6 +307,14 @@ python scripts/weld_positions_to_canvas.py N1 --width 1200 --height 928  # mm we
 python scripts/validate_welds.py ./project            # check weld-ID uniqueness + naming
 ```
 
+**Exporting to other systems.** A panel's map and weld data can be exported
+beyond the local artifacts: if the **`zipmaps` skill** is available (listed among
+your available skills), use it to export the map and weld data to a **zipmap**;
+and if the **qcdatabase MCP server** is installed, the panel and its welds can be
+uploaded to **QC Database** (see the qcdatabase.ai flow below). When **both** are
+available, generate the zipmap as the intermediary step — a zipmap bundles the
+drawing and all its weld data so the whole map uploads in a **single POST**.
+
 To answer a question about a single panel's welds ("how many welds are on N1?")
 or to export one drawing's welds to another system, prefer
 `query_welds.py` over re-reading the YAML — it filters the already-built CSVs by
@@ -331,7 +339,53 @@ an uploaded drawing, using **exactly this canvas coordinate system** (pixels of 
 rendered drawing image, top-left origin, y down). So `weld_positions_to_canvas.py`
 output drops straight in. **If the `qcdatabase` MCP server is installed** (its
 `mcp__qcdatabase__*` tools are available), that's the signal to push the panel there
-— render the panel's PDF, upload it, and place its welds in one flow:
+— render the panel's PDF, upload it, and place its welds in one flow. Two things
+come **before** any upload call:
+
+### Get the user's approval before uploading a skill-generated drawing
+
+QC Database's stated policies require that **AI-generated drawings be reviewed and
+approved by a person before upload**. Every drawing this skill produces is
+AI-generated, so whenever a drawing was created or modified by this skill, put an
+**explicit per-drawing approval gate** in front of every upload — `upload_zipmap`,
+`upload_drawing`, `upload_drawing_to_package`, `upload_drawing_version`, and the
+large-format variants alike. This gate is **strongly recommended and should be the
+default**:
+
+1. **Show the user the actual drawing.** Display the rendered PDF inline as an
+   image, or open the PDF for them to view. Approving a filename or a description
+   is not enough — the user must see the drawing itself.
+2. **Ask for an explicit decision per drawing** with an
+   **approve / block / add-context** interface (e.g. `AskUserQuestion` with those
+   options):
+   - **Approve** → upload that drawing.
+   - **Block** → do not upload it; skip it (or stop, as the user directs).
+   - **Add context** → apply the requested changes, re-render, and re-present the
+     updated drawing for approval.
+3. **One approval covers one drawing.** For a multi-panel upload, each drawing
+   gets its own decision (presenting them as a reviewed list is fine). A drawing
+   edited or re-rendered since its approval must be re-approved before uploading
+   a new version of it.
+
+**Do not treat the qcdatabase MCP server's tool-permission prompts as this gate.**
+Those permissions assume the common case — drawings that are *not* AI-generated,
+for which fully automated upload is aligned with QC Database policy — so upload
+tools may well be allowlisted and run without any prompt. The distinction is
+authorship: when **this skill generated the drawing**, the approval gate above
+applies; drawings the user supplied themselves follow the normal automated flow.
+
+### Prefer the zipmap route when the `zipmaps` skill is available
+
+If the **`zipmaps` skill** is listed among your available skills, use it as the
+intermediary step between creating the weld map and uploading it: generate a
+**zipmap** of the panel (the drawing plus all its weld data in one file), then —
+after the approval gate above — upload it with `mcp__qcdatabase__upload_zipmap`
+in a **single POST request**. This replaces the manual upload → poll for canvas
+size → convert → bulk-create sequence below. The **`is_rect` requirement still
+applies** (welds are rectangles; verify the schemas as in step 4 below). Fall
+back to the manual flow only when the zipmaps skill is not available.
+
+**Manual flow (no `zipmaps` skill):**
 
 1. **Upload the panel PDF.** `mcp__qcdatabase__upload_drawing` (or, when it belongs
    to a package, `mcp__qcdatabase__upload_drawing_to_package`) with the panel's
@@ -387,9 +441,11 @@ wrong output for this system. When you inspect each schema in step 4:
   as a workaround — wait until rectangular welds are enabled, then place the corners.
 
 This is the intended path when a user with the qcdatabase MCP server asks to
-"upload"/"push"/"sync" a panel or its welds to their tracker: **convert with the tool,
-then upload the drawing and its welds** — don't hand-place pins or reason coordinates
-out by hand.
+"upload"/"push"/"sync" a panel or its welds to their tracker: **get the user's
+approval on each skill-generated drawing, then upload via zipmap when the
+`zipmaps` skill is available (single POST), otherwise convert with the tool and
+upload the drawing and its welds manually** — don't hand-place pins or reason
+coordinates out by hand.
 
 Render PDFs **in color by default** (`render_pdf.py` and `regenerate_artifacts.py`
 already do; pass `--no-color` only if the user wants black-on-white).
